@@ -1,0 +1,88 @@
+<div class="container-fluid py-4 px-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h3 class="mb-0"><i class="bi bi-activity"></i> Opérations bancaires en temps réel</h3>
+    <div class="d-flex align-items-center gap-3">
+      @if (live()) {
+        <span class="badge text-bg-success"><i class="bi bi-broadcast"></i> En direct</span>
+      } @else {
+        <span class="badge text-bg-secondary">En attente d'événements</span>
+      }
+      @if (lastUpdate(); as u) { <small class="text-muted">dernier événement {{ u | date: 'mediumTime' }}</small> }
+      <button class="btn btn-outline-primary btn-sm" (click)="simulate()" [disabled]="simulating()">
+        <i class="bi bi-lightning"></i> Simuler 20 opérations
+      </button>
+    </div>
+  </div>
+  <p class="text-muted small">
+    ebank-service publie chaque opération dans le topic Kafka <code>bank-operations</code> ; analytics-service
+    calcule les indicateurs avec Kafka Streams et les pousse ici (server-sent events).
+  </p>
+
+  @if (error()) { <div class="alert alert-danger">{{ error() }}</div> }
+
+  <div class="row g-3 mb-4">
+    <div class="col-md-3"><div class="card card-body">
+      <div class="text-muted small">Opérations traitées</div><div class="display-6">{{ global().count }}</div>
+    </div></div>
+    <div class="col-md-3"><div class="card card-body">
+      <div class="text-muted small">Total des débits (MAD)</div>
+      <div class="display-6 text-danger">{{ global().debit | number: '1.0-0' }}</div>
+    </div></div>
+    <div class="col-md-3"><div class="card card-body">
+      <div class="text-muted small">Total des crédits (MAD)</div>
+      <div class="display-6 text-success">{{ global().credit | number: '1.0-0' }}</div>
+    </div></div>
+    <div class="col-md-3"><div class="card card-body">
+      <div class="text-muted small">Comptes actifs</div><div class="display-6">{{ global().accounts }}</div>
+    </div></div>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-xl-6">
+      <h5>Par compte (cumul)</h5>
+      <table class="table table-sm align-middle">
+        <thead><tr>
+          <th>Compte</th><th class="text-end">Opérations</th><th class="text-end">Débits</th>
+          <th class="text-end">Crédits</th><th>Dernière opération</th>
+        </tr></thead>
+        <tbody>
+          @for (a of accounts(); track a.accountId) {
+            <tr [class.table-info]="flash() === a.accountId">
+              <td class="font-monospace small" [title]="a.accountId">{{ a.accountId | slice: 0 : 8 }}…</td>
+              <td class="text-end">{{ a.operationsCount }}</td>
+              <td class="text-end text-danger">{{ a.totalDebit | number: '1.2-2' }} <small class="text-muted">({{ a.debitCount }})</small></td>
+              <td class="text-end text-success">{{ a.totalCredit | number: '1.2-2' }} <small class="text-muted">({{ a.creditCount }})</small></td>
+              <td class="small">{{ a.lastOperationAt | date: 'mediumTime' }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="text-muted">Aucune opération reçue. Cliquez sur « Simuler 20 opérations ».</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="col-xl-6">
+      <h5>Par compte et par période
+        @if (windowSize(); as w) { <small class="text-muted">(fenêtres de {{ w / 60 }} min)</small> }
+      </h5>
+      <table class="table table-sm align-middle">
+        <thead><tr>
+          <th>Période</th><th>Compte</th><th class="text-end">Opérations</th>
+          <th class="text-end">Débits</th><th class="text-end">Crédits</th>
+        </tr></thead>
+        <tbody>
+          @for (p of periods(); track p.accountId + p.windowStart) {
+            <tr>
+              <td class="small">{{ p.windowStart | date: 'shortTime' }} – {{ p.windowEnd | date: 'shortTime' }}</td>
+              <td class="font-monospace small">{{ p.accountId | slice: 0 : 8 }}…</td>
+              <td class="text-end">{{ p.operationsCount }}</td>
+              <td class="text-end text-danger">{{ p.totalDebit | number: '1.2-2' }}</td>
+              <td class="text-end text-success">{{ p.totalCredit | number: '1.2-2' }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="text-muted">Aucune période sur la dernière heure.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

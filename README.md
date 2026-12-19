@@ -1,121 +1,207 @@
-# E-Bank Microservices — Spring Cloud · Spring AI · MCP · Angular
+# E-Bank Microservices — crédit, Kafka Streams, Keycloak, chatbot Telegram (MCP)
 
-A banking application built with a microservices architecture, featuring an AI assistant that answers questions about customers and bank accounts by calling the services through the **Model Context Protocol (MCP)**. The assistant is available through a REST API, an Angular web interface and a Discord bot.
+Application bancaire en microservices (Spring Cloud, Spring AI, MCP, Angular). Cette version ajoute :
 
-Based on the course *"La Totale Architectures Micro-services — Spring Cloud, Spring AI, MCP, Angular"* by Professor Mohamed YOUSSFI, adapted to the latest versions (Spring Boot 4, Spring AI 2.0).
+- **credit-service** : demandes de crédit avec sa propre base, déposées depuis **Angular** ou depuis **Telegram via MCP**,
+  traitées par un conseiller (accepter / refuser avec motif).
+- **analytics-service** : indicateurs des opérations bancaires calculés en temps réel avec **Kafka Streams**
+  à partir des événements publiés par **ebank-service**, poussés au tableau de bord Angular (server-sent events).
+- **Keycloak** : connexion Angular en OpenID Connect (PKCE), API protégées en OAuth 2.0 (Spring Security), droits appliqués côté serveur.
+- **Extension choisie : suivi des demandes via Telegram** — outil MCP `listMyCreditRequests`.
 
-## Architecture
+Le schéma d'architecture (deux parcours de dépôt, rôle de Keycloak, appel MCP) est dans
+[docs/architecture.md](docs/architecture.md).
 
 ```mermaid
 flowchart LR
-    A[Angular front<br/>:4200] --> G[Gateway<br/>:9999]
-    D[Discord] --> B
-    G --> B[ebank-bot<br/>AI agent :8058]
-    G --> E[ebank-service<br/>accounts :8059]
-    G --> C[customer-service<br/>customers :8056]
-    B -- MCP --> E
-    B -- MCP --> C
-    E -- OpenFeign --> C
-    B -. register .-> R[(discovery-service<br/>Eureka :8761)]
-    E -. register .-> R
-    C -. register .-> R
-    G -. discover .-> R
+    A[Angular :4200<br/>Client / Conseiller] -- Bearer JWT --> G[API Gateway :9999]
+    KC[(Keycloak :8080)] -.-> A
+    KC -.-> G
+    G --> C[customer-service :8056]
+    G --> E[ebank-service :8059]
+    G --> CR[credit-service :8060]
+    G --> AN[analytics-service :8061]
+    E --> C
+    CR --> DB[(BD Crédit)]
+    E -- bank-operations --> K[[Kafka]] --> AN
+    T[Telegram] <--> BOT[ebank-bot :8058<br/>Bot API + Chatbot IA] <--> L((LLM))
+    BOT -- MCP + jeton BOT --> CR
 ```
 
 ## Modules
 
-| Module | Port | Role |
+| Module | Port | Rôle |
 |---|---|---|
-| `discovery-service` | 8761 | Eureka service registry |
-| `customer-service` | 8056 | Customer management (JPA + H2), exposes MCP tools |
-| `ebank-service` | 8059 | Bank account management (JPA + H2), calls `customer-service` via OpenFeign, exposes MCP tools |
-| `ebank-bot` | 8058 | AI agent (Spring AI + OpenAI) with chat memory, uses the MCP tools of the other services; REST, streaming and Discord interfaces |
-| `gateway-service` | 9999 | Spring Cloud Gateway (WebFlux) with dynamic routing through Eureka and CORS |
-| `angular-front` | 4200 | Angular web UI: account list and chatbot with Markdown rendering and streaming |
+| `discovery-service` | 8761 | Annuaire Eureka |
+| `gateway-service` | 9999 | Spring Cloud Gateway, routage `/{SERVICE-ID}/**` via Eureka, CORS, relais du jeton |
+| `customer-service` | 8056 | Clients (JPA + H2), outils MCP |
+| `ebank-service` | 8059 | Comptes et **opérations** ; publie chaque opération dans le topic Kafka `bank-operations` |
+| `credit-service` | 8060 | **Demandes de crédit** (H2 fichier `./data/credit-db`), API REST + **serveur MCP** réservé au chatbot |
+| `analytics-service` | 8061 | **Kafka Streams** : nombre d'opérations, cumul débits/crédits par compte et par période (fenêtres d'1 min) |
+| `ebank-bot` | 8058 | Chatbot IA (Spring AI + OpenAI) : chat web, Discord et **Telegram** (crédit) |
+| `angular-front` | 4200 | Interface client et conseiller |
+| Keycloak / Kafka | 8080 / 9092 | Lancés par `docker compose` (+ Kafka UI sur 8090) |
 
-### MCP tools exposed to the AI agent
+## Prérequis
 
-- **ebank-service**: `getAllBankAccounts`, `getBankAccountById`, `save`
-- **customer-service**: `getAllCustomers`, `findCustomerById`, `saveCustomer`
+- JDK 21+, Maven (le wrapper `mvnw` est fourni)
+- Node.js 20+ et npm
+- Docker Desktop (Keycloak et Kafka)
+- Une clé OpenAI (`OPENAI_API_KEY`) pour le chatbot
+- Un bot Telegram : créez-le avec [@BotFather](https://t.me/BotFather) (`/newbot`) et récupérez son jeton (`TELEGRAM_BOT_TOKEN`)
+- Optionnel : le bot Discord existant est désactivé par défaut. Pour l'activer, lancez `ebank-bot` avec le profil
+  Spring `discord` et un `DISCORD_TOKEN` valide (intent *Message Content*)
 
-## Tech stack
+## Lancement
 
-- Java 21, Spring Boot 4.1, Spring Cloud 2025.1
-- Spring Cloud Netflix Eureka, Spring Cloud Gateway (WebFlux), OpenFeign
-- Spring AI 2.0 (OpenAI, chat memory, MCP client and server over Streamable HTTP)
-- Spring Data JPA, H2 in-memory databases, SpringDoc OpenAPI (Swagger UI)
-- JDA (Discord)
-- Angular 21, ngx-markdown
-
-## Prerequisites
-
-- JDK 21
-- Node.js and Angular CLI (`npm install -g @angular/cli`)
-- An OpenAI API key
-- A Discord bot token, with **Message Content Intent** enabled in the Discord Developer Portal
-
-## Configuration
-
-Secrets are not stored in the repository. Set them as environment variables before starting `ebank-bot`:
-
-| Variable | Description |
-|---|---|
-| `OPENAI_API_KEY` | OpenAI API key |
-| `DISCORD_TOKEN` | Discord bot token |
-
-On Windows (PowerShell), then restart your terminal or IDE:
+### 1. Infrastructure (Keycloak + Kafka)
 
 ```powershell
-setx OPENAI_API_KEY "your-key"
-setx DISCORD_TOKEN "your-token"
+docker compose up -d
 ```
 
-## Build
+Keycloak importe automatiquement le realm `ebank-realm` ([keycloak/ebank-realm.json](keycloak/ebank-realm.json)) :
+rôles, clients `ebank-angular` / `ebank-bot` et comptes de démonstration. Console d'administration :
+http://localhost:8080 (admin / admin). Attendez qu'elle réponde avant de lancer les services.
 
-From the project root:
+### 2. Variables d'environnement du chatbot
 
-```bash
+```powershell
+setx OPENAI_API_KEY "votre-cle"
+setx TELEGRAM_BOT_TOKEN "jeton-botfather"
+setx DISCORD_TOKEN "jeton-discord"
+```
+
+Rouvrez ensuite le terminal / l'IDE. Sans `TELEGRAM_BOT_TOKEN`, le bot Telegram est simplement désactivé.
+
+### 3. Microservices (dans cet ordre)
+
+```powershell
 ./mvnw clean package -DskipTests
-```
-
-## Run
-
-Start the services **in this order**, waiting for each one to finish starting:
-
-```bash
 ./mvnw -pl discovery-service spring-boot:run
-./mvnw -pl customer-service spring-boot:run   # wait until it is UP in Eureka
+./mvnw -pl customer-service spring-boot:run
 ./mvnw -pl ebank-service spring-boot:run
+./mvnw -pl credit-service spring-boot:run
+./mvnw -pl analytics-service spring-boot:run
 ./mvnw -pl ebank-bot spring-boot:run
 ./mvnw -pl gateway-service spring-boot:run
 ```
 
-`ebank-service` creates sample accounts at startup by calling `customer-service`, so `customer-service` must be registered in Eureka first. The databases are in memory, so data is reset on every restart.
+(un terminal par service, ou lancez les classes `*Application` depuis l'IDE). `customer-service` doit être
+enregistré dans Eureka avant `ebank-service`, qui crée des comptes de test au démarrage.
 
-Then start the front end:
+### 4. Angular
 
-```bash
+```powershell
 cd angular-front
 npm install
-ng serve
+npm start
 ```
 
-## Usage
+Ouvrez http://localhost:4200 : vous êtes redirigé vers la page de connexion Keycloak.
+
+## Comptes de démonstration (données fictives)
+
+| Utilisateur | Mot de passe | Rôle | Nom |
+|---|---|---|---|
+| `client1` | `client1` | CLIENT | Sara Bennani |
+| `client2` | `client2` | CLIENT | Omar Alaoui |
+| `conseiller1` | `conseiller1` | CONSEILLER | Nadia Conseil |
+| client `ebank-bot` | secret `ebank-bot-secret` | BOT (service account) | chatbot |
+
+Ces valeurs sont réservées à la démonstration locale.
+
+## API du service crédit (via la gateway : `http://localhost:9999/CREDIT-SERVICE`)
+
+| Méthode | Chemin | Rôle | Description |
+|---|---|---|---|
+| POST | `/api/credit-requests` | CLIENT | Dépose une demande `{amount, durationMonths}` → référence, statut `PENDING` |
+| GET | `/api/credit-requests/mine` | CLIENT | Ses demandes (Web et Telegram) |
+| GET | `/api/credit-requests/{ref}` | CLIENT propriétaire ou CONSEILLER | Détail (403 pour un autre client) |
+| GET | `/api/credit-requests?from&to&status` | CONSEILLER | Toutes les demandes, filtre sur la période de dépôt |
+| PUT | `/api/credit-requests/{ref}/decision` | CONSEILLER | `{decision: ACCEPT\|REJECT, reason}` ; 409 si déjà traitée |
+| GET | `/api/credit-requests/stats?from&to` | CONSEILLER | En attente / acceptées / refusées, délai moyen dépôt → décision, répartition par canal |
+| POST / GET / DELETE | `/api/telegram/link-code`, `/api/telegram/link` | CLIENT | Association du compte Telegram |
+| POST | `/mcp` | BOT | Serveur MCP (outils ci-dessous) |
+
+Règles de validation (identiques pour les deux canaux) : montant de 1 000 à 1 000 000 MAD (2 décimales max),
+durée de 6 à 360 mois. L'identité du client vient toujours du jeton (Angular) ou de l'association Telegram vérifiée (MCP),
+jamais du corps de la requête.
+
+**Outils MCP du service crédit** : `linkTelegramAccount`, `getLinkedClient`, `validateCreditRequest`,
+`submitCreditRequest`, `listMyCreditRequests` (extension « suivi »).
+
+## Utilisation du chatbot Telegram
+
+1. Dans Angular (client1) → **Mes demandes** → **Générer un code de liaison**.
+2. Dans Telegram, envoyez au bot : `/link CODE`.
+3. Écrivez par exemple « Je voudrais un crédit de 80000 MAD sur 36 mois ». Le bot récapitule et affiche
+   **✅ Confirmer / ❌ Annuler**. Seul le clic sur « Confirmer » appelle l'outil MCP `submitCreditRequest`
+   et renvoie la référence.
+4. « Où en sont mes demandes ? » → outil MCP `listMyCreditRequests`.
+5. `/annuler` abandonne la demande en préparation.
+
+## Scénarios de démonstration
+
+1. **Deux dépôts, même client**
+   - Angular, `client1` : *Demander un crédit* → 50000 MAD / 24 mois → *Continuer* → *Confirmer le dépôt* → référence `CR-…`.
+   - Telegram (associé à `client1`) : 80000 MAD / 36 mois → *Confirmer* → référence `CR-…`.
+   - *Mes demandes* (client1) affiche les deux, avec le canal Web / Telegram.
+2. **Traitement par le conseiller** : `conseiller1` → *Demandes* → les deux apparaissent ; *Traiter* celle de Telegram,
+   saisir un motif, *Accepter* (ou *Refuser*).
+3. **Mise à jour** : *Tableau de bord* (conseiller) — compteurs et délai moyen changent ; *Mes demandes* (client1) —
+   le statut et le motif s'affichent (rafraîchissement automatique toutes les 5 s). Une seconde décision renvoie 409.
+4. **Droits côté serveur** (PowerShell, jetons obtenus directement auprès de Keycloak) :
+
+   ```powershell
+   function Get-Token($u) { (Invoke-RestMethod -Method Post -Uri http://localhost:8080/realms/ebank-realm/protocol/openid-connect/token -Body @{grant_type='password'; client_id='ebank-angular'; username=$u; password=$u}).access_token }
+   $c1 = Get-Token client1; $c2 = Get-Token client2
+   $ref = (Invoke-RestMethod -Uri http://localhost:9999/CREDIT-SERVICE/api/credit-requests/mine -Headers @{Authorization="Bearer $c1"})[0].reference
+   # un autre client ne peut pas lire la demande -> 403
+   Invoke-WebRequest -Uri "http://localhost:9999/CREDIT-SERVICE/api/credit-requests/$ref" -Headers @{Authorization="Bearer $c2"}
+   # un client n'accède pas au tableau de bord -> 403
+   Invoke-WebRequest -Uri http://localhost:9999/CREDIT-SERVICE/api/credit-requests/stats -Headers @{Authorization="Bearer $c1"}
+   # un client ne peut pas décider -> 403
+   Invoke-WebRequest -Method Put -Uri "http://localhost:9999/CREDIT-SERVICE/api/credit-requests/$ref/decision" -ContentType 'application/json' -Body '{"decision":"ACCEPT","reason":"test"}' -Headers @{Authorization="Bearer $c1"}
+   ```
+
+   Ces règles sont aussi couvertes par le test `credit-service/src/test/.../CreditSecurityTest.java`
+   (`./mvnw -pl credit-service test`).
+5. **Dépôt Telegram interrompu** : donnez un montant et une durée, puis ne cliquez pas sur « Confirmer »
+   (cliquez « Annuler », envoyez `/annuler`, attendez 10 min ou redémarrez le bot). Aucune nouvelle demande dans
+   *Mes demandes* ni chez le conseiller : le brouillon n'existe que dans la mémoire du bot.
+6. **Opérations en temps réel (Kafka)** : `conseiller1` → *Opérations temps réel* → *Simuler 20 opérations* (ou
+   `POST /EBANK-SERVICE/accounts/{id}/operations` avec `{type: DEBIT|CREDIT, amount}`). Les compteurs par compte et
+   par période s'actualisent sans recharger la page. Les messages sont visibles dans Kafka UI : http://localhost:8090.
+7. **Extension — suivi Telegram** : après la décision du conseiller, demandez au bot « où en sont mes demandes ? » :
+   il appelle `listMyCreditRequests` et affiche le statut et le motif.
+
+## Kafka Streams (analytics-service)
+
+`ebank-service` publie après commit, dans `bank-operations` (clé = id du compte), un événement
+`{operationId, accountId, customerId, type, amount, balanceAfter, date}`.
+`analytics-service` construit deux tables :
+
+- `account-totals` : par compte, nombre d'opérations, nombre et cumul des débits et des crédits ;
+- `account-window-stats` : la même chose par compte **et par période** (fenêtres fixes, `analytics.window-size`, 1 min par défaut).
+
+Chaque mise à jour est poussée aux tableaux de bord ouverts (`GET /api/analytics/stream`, SSE) ; les valeurs
+courantes sont lisibles par requêtes interactives (`/api/analytics/accounts`, `/api/analytics/periods`).
+Test : `./mvnw -pl analytics-service test` (TopologyTestDriver, sans broker).
+
+## Autres URL utiles
 
 | URL | Description |
 |---|---|
-| http://localhost:8761 | Eureka dashboard |
-| http://localhost:4200 | Angular application |
-| http://localhost:9999/EBANK-SERVICE/accounts | Bank accounts through the gateway |
-| http://localhost:8058/chat?query=...&conversationId=... | Ask the AI agent (full answer) |
-| http://localhost:8058/chatStream?query=...&conversationId=... | Ask the AI agent (streamed answer) |
-| http://localhost:8059/swagger-ui/index.html | Swagger UI of `ebank-service` |
-| http://localhost:8059/h2-console | H2 console (`jdbc:h2:mem:accounts-db`, user `sa`, no password) |
+| http://localhost:8761 | Eureka |
+| http://localhost:8060/swagger-ui/index.html | Swagger du service crédit |
+| http://localhost:8060/h2-console | BD Crédit (`jdbc:h2:file:./data/credit-db`, `sa`, sans mot de passe) |
+| http://localhost:8090 | Kafka UI |
+| http://localhost:8080 | Keycloak |
 
-Example questions for the assistant:
+## Remarques
 
-- *Je veux la liste des comptes bancaires*
-- *Quel est le solde du compte ...?*
-- *Quels sont les comptes du client 1?*
-
-The `conversationId` parameter keeps a separate chat memory per conversation.
+- L'endpoint `/mcp` d'`ebank-service` et de `customer-service` reste ouvert pour le chatbot web existant ; le serveur
+  MCP du **service crédit**, lui, exige un jeton Keycloak avec le rôle `BOT`.
+- Pour simuler une panne : arrêtez `credit-service` puis confirmez une demande dans Telegram ; le bot répond
+  « service crédit momentanément indisponible » et le journal d'`ebank-bot` indique l'appel MCP en échec et sa durée.

@@ -1,0 +1,60 @@
+<div class="container py-4" style="max-width: 640px">
+  <h3 class="mb-3"><i class="bi bi-cash-coin"></i> Nouvelle demande de crédit</h3>
+
+  @if (error()) {
+    <div class="alert alert-danger">{{ error() }}</div>
+  }
+
+  @switch (step()) {
+    @case ('form') {
+      <form #f="ngForm" (ngSubmit)="review()" class="card card-body">
+        <div class="mb-3">
+          <label class="form-label" for="amount">Montant (MAD)</label>
+          <input id="amount" name="amount" type="number" class="form-control" [(ngModel)]="amount"
+                 required min="1000" max="1000000" step="0.01" placeholder="ex. 80000">
+          <div class="form-text">Entre 1 000 et 1 000 000 MAD.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="duration">Durée (mois)</label>
+          <input id="duration" name="duration" type="number" class="form-control" [(ngModel)]="durationMonths"
+                 required min="6" max="360" step="1" placeholder="ex. 36">
+          <div class="form-text">Entre 6 et 360 mois.</div>
+        </div>
+        <button class="btn btn-primary" type="submit" [disabled]="f.invalid">Continuer</button>
+      </form>
+    }
+    @case ('confirm') {
+      <div class="card card-body">
+        <h5>Récapitulatif</h5>
+        <ul class="list-unstyled mb-3">
+          <li>Montant : <strong>{{ amount | number: '1.2-2' }} MAD</strong></li>
+          <li>Durée : <strong>{{ durationMonths }} mois</strong></li>
+          @if (monthlyEstimate; as m) {
+            <li class="text-muted small">Mensualité indicative (taux 5 %) : ~{{ m | number: '1.2-2' }} MAD</li>
+          }
+        </ul>
+        <p>Confirmez-vous le dépôt de cette demande ?</p>
+        <div class="d-flex gap-2">
+          <button class="btn btn-success" (click)="confirm()" [disabled]="sending()">
+            @if (sending()) { <span class="spinner-border spinner-border-sm"></span> }
+            Confirmer le dépôt
+          </button>
+          <button class="btn btn-outline-secondary" (click)="back()" [disabled]="sending()">Modifier</button>
+        </div>
+      </div>
+    }
+    @case ('done') {
+      @if (created(); as c) {
+        <div class="alert alert-success">
+          <h5 class="alert-heading">Demande enregistrée</h5>
+          <p class="mb-1">Référence : <strong class="font-monospace">{{ c.reference }}</strong></p>
+          <p class="mb-0">Statut : <span class="badge text-bg-warning">En attente</span></p>
+        </div>
+        <div class="d-flex gap-2">
+          <a class="btn btn-primary" routerLink="/credits/mine">Voir mes demandes</a>
+          <button class="btn btn-outline-secondary" (click)="reset()">Nouvelle demande</button>
+        </div>
+      }
+    }
+  }
+</div>

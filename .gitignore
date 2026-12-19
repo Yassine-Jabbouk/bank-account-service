@@ -31,3 +31,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### local databases (H2 files) ###
+data/

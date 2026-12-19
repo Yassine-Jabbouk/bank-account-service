@@ -1,0 +1,40 @@
+server:
+  port: 8061
+
+spring:
+  application:
+    name: analytics-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    streams:
+      application-id: ebank-analytics
+      state-dir: ${java.io.tmpdir}/ebank-analytics-streams
+      properties:
+        # real time: no record cache, commit every second
+        statestore.cache.max.bytes: 0
+        commit.interval.ms: 1000
+        processing.guarantee: at_least_once
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8080/realms/ebank-realm}
+
+analytics:
+  operations-topic: bank-operations
+  # length of one "period" for the per-period indicators (tumbling window)
+  window-size: PT1M
+
+eureka:
+  instance:
+    prefer-ip-address: true
+    ip-address: 127.0.0.1
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

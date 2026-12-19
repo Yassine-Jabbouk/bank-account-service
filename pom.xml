@@ -15,5 +15,7 @@
         <module>ebank-service</module>
         <module>ebank-bot</module>
         <module>gateway-service</module>
+        <module>credit-service</module>
+        <module>analytics-service</module>
     </modules>
 </project>
