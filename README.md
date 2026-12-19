@@ -28,6 +28,20 @@ flowchart LR
     BOT -- MCP + jeton BOT --> CR
 ```
 
+## Captures d'écran
+
+| Connexion Keycloak (OpenID Connect) | Accueil client |
+|---|---|
+| ![Connexion Keycloak](docs/screenshots/01-keycloak-login.png) | ![Accueil client](docs/screenshots/02-client-home.png) |
+| **Dépôt d'une demande : récapitulatif et confirmation** | **Espace client : mes demandes et association Telegram** |
+| ![Nouvelle demande](docs/screenshots/03-client-new-request-confirm.png) | ![Mes demandes](docs/screenshots/04-client-my-requests.png) |
+| **Conseiller : traitement d'une demande avec motif** | **Conseiller : tableau de bord des demandes** |
+| ![Demandes conseiller](docs/screenshots/05-advisor-requests.png) | ![Tableau de bord](docs/screenshots/06-advisor-credit-dashboard.png) |
+
+**Conseiller : opérations bancaires en temps réel (Kafka Streams, mises à jour poussées par SSE)**
+
+![Opérations temps réel](docs/screenshots/07-advisor-realtime-operations.png)
+
 ## Modules
 
 | Module | Port | Rôle |
