@@ -145,6 +145,36 @@ jamais du corps de la requête.
 **Outils MCP du service crédit** : `linkTelegramAccount`, `getLinkedClient`, `validateCreditRequest`,
 `submitCreditRequest`, `listMyCreditRequests` (extension « suivi »).
 
+## Tests de l'API avec Swagger
+
+Swagger UI du service crédit : http://localhost:8060/swagger-ui/index.html. Le bouton **Authorize** attend un jeton d'accès Keycloak (sans le préfixe `Bearer`). Exemple PowerShell pour copier celui de `client1` :
+
+```powershell
+(Invoke-RestMethod -Method Post http://localhost:8080/realms/ebank-realm/protocol/openid-connect/token -Body @{grant_type='password'; client_id='ebank-angular'; username='client1'; password='client1'}).access_token | Set-Clipboard
+```
+
+Les captures ont été prises sur une instance de test (port 18060) ; le jeton y est masqué.
+
+![Vue d'ensemble de l'API](docs/screenshots/swagger/01-api-overview.png)
+
+| Test | Utilisateur | Résultat | Capture |
+|---|---|---|---|
+| Déposer une demande valide | client1 | 201, statut `PENDING` | [voir](docs/screenshots/swagger/02-submit-201.png) |
+| Déposer un montant trop faible (10 MAD) | client1 | 400 | [voir](docs/screenshots/swagger/03-invalid-amount-400.png) |
+| Lister ses demandes sans jeton | aucun | 401 | [voir](docs/screenshots/swagger/04-no-token-401.png) |
+| Lire la demande d'un autre client | client2 | 403 | [voir](docs/screenshots/swagger/05-other-client-403.png) |
+| Décider en tant que client | client1 | 403 | [voir](docs/screenshots/swagger/06-client-decision-403.png) |
+| Accepter une demande avec motif | conseiller1 | 200, statut `ACCEPTED` | [voir](docs/screenshots/swagger/07-advisor-decision-200.png) |
+| Décider une deuxième fois | conseiller1 | 409 | [voir](docs/screenshots/swagger/08-second-decision-409.png) |
+
+**Dépôt d'une demande (201)**
+
+![Dépôt d'une demande](docs/screenshots/swagger/02-submit-201.png)
+
+**Décision du conseiller (200)**
+
+![Décision du conseiller](docs/screenshots/swagger/07-advisor-decision-200.png)
+
 ## Utilisation du chatbot Telegram
 
 1. Dans Angular (client1) → **Mes demandes** → **Générer un code de liaison**.
